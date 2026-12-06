@@ -46,6 +46,8 @@ write_files:
       export HOME=/root   # cloud-init runcmd has no HOME; the code-server installer needs it
       # Must match @playwright/test in the starter project (browser revision is version-specific)
       export PLAYWRIGHT_VERSION="1.65.2"
+      # mitmproxy standalone binaries (for demos/mitmproxy/claude-via-mitmproxy.sh)
+      MITMPROXY_VERSION="12.3.1"
 
       # --- GitHub CLI (official apt repo, no auth) ---
       install -d -m 755 /etc/apt/keyrings
@@ -130,9 +132,31 @@ write_files:
       	}
       	reverse_proxy 127.0.0.1:3000
       }
+      # mitmweb UI of claude-via-mitmproxy.sh: https://__FQDN__:8081 -> 127.0.0.1:18081
+      https://__FQDN__:8081 {
+      	tls {
+      		issuer acme {
+      			disable_http_challenge
+      		}
+      	}
+      	reverse_proxy 127.0.0.1:18081
+      }
       CADDY
       systemctl enable caddy
       systemctl restart caddy
+
+      # --- mitmproxy (standalone binaries) + claude-via-mitmproxy.sh demo script ---
+      # The script starts mitmweb on 127.0.0.1:18080 (proxy) / :18081 (web UI); Caddy
+      # publishes the web UI at https://__FQDN__:8081 (protected by a random per-run token).
+      MITM_DIR="/opt/mitmproxy-$MITMPROXY_VERSION"
+      if [[ ! -x "$MITM_DIR/mitmweb" ]]; then
+        install -d "$MITM_DIR"
+        curl -fsSL "https://downloads.mitmproxy.org/$MITMPROXY_VERSION/mitmproxy-$MITMPROXY_VERSION-linux-x86_64.tar.gz" \
+          | tar xz -C "$MITM_DIR"
+      fi
+      for b in mitmproxy mitmdump mitmweb; do ln -sf "$MITM_DIR/$b" "/usr/local/bin/$b"; done
+      install -m 755 /opt/workshop/claude-via-mitmproxy.sh /usr/local/bin/claude-via-mitmproxy.sh
+      echo "__FQDN__" > /opt/workshop/fqdn
 
       # --- Node.js (nvm), Claude Code, Playwright browser, starter project for the admin user ---
       cd /tmp
@@ -207,6 +231,12 @@ write_files:
         npm ci
         cd "$HOME"
       fi
+
+  # demos/mitmproxy/claude-via-mitmproxy.sh, embedded by main.bicep (installed by setup.sh)
+  - path: /opt/workshop/claude-via-mitmproxy.sh
+    permissions: '0755'
+    encoding: b64
+    content: __MITM_SCRIPT_B64__
 
 runcmd:
   - [bash, /opt/workshop/setup.sh]

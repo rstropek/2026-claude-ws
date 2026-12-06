@@ -5,8 +5,8 @@ Creates one Ubuntu 24.04 VM per participant (+1 trainer VM `vm-claude-00`) in `r
 | File | Purpose |
 |---|---|
 | `config.sh` | Defaults (RG, region `swedencentral`, `Standard_D2s_v5`, user `dev`, 12 participants, demo user email, starter repo/branch). Each can be overridden via env var. |
-| `main.bicep` | VNet + NSG (ports 22, 80, 443, 8443, 8080, 18888, 5432) + N VMs via AVM `avm/res/compute/virtual-machine`, each with a public IP + DNS name. |
-| `cloud-init.yaml` | Installs dev tools, PostgreSQL, GitHub CLI, Node.js LTS (nvm), Claude Code, Playwright Chromium, code-server + Caddy, and copies the starter project to `~/starter` incl. a per-VM `.env`. |
+| `main.bicep` | VNet + NSG (ports 22, 80, 443, 8443, 8081, 8080, 18888, 5432) + N VMs via AVM `avm/res/compute/virtual-machine`, each with a public IP + DNS name. |
+| `cloud-init.yaml` | Installs dev tools, PostgreSQL, GitHub CLI, Node.js LTS (nvm), Claude Code, Playwright Chromium, mitmproxy, code-server + Caddy, and copies the starter project to `~/starter` incl. a per-VM `.env`. |
 | `deploy.sh` | Quota check, create RG, generate secrets, roll out the deployment stack (with retry), write credentials. |
 | `verify.sh` | Checks per VM: cloud-init finished, tool versions, Postgres, services, `~/starter` (.env, deps, DB migrations), ports, HTTPS certificate. |
 | `destroy.sh` | Deletes all resources in the RG (the RG itself is kept, empty). |
@@ -49,7 +49,12 @@ az vm delete -g rg-claude-workshop -n vm-claude-07 --yes
 - PostgreSQL, reachable from the internet: `postgres://dev:<PG password>@<host>:5432/dev` (superuser role `dev`, own random password per VM). On the VM, `psql` works without a password (`~/.pgpass`).
 - code-server (VS Code in the browser incl. terminal) at `https://<host>`, as a fallback in case SSH is blocked by corporate networks. Password = SSH password.
 - Demo apps with a valid certificate: app on `localhost:3000` (Next.js default) → `https://<host>:8443`. Plain HTTP via 80/8080/18888 still works.
-- Caddy obtains a Let's Encrypt certificate for 443/8443 (TLS-ALPN via 443 only, so port 80 stays free for apps).
+- **mitmproxy demo:** mitmproxy standalone binaries (`MITMPROXY_VERSION` in `cloud-init.yaml`) and
+  [`demos/mitmproxy/claude-via-mitmproxy.sh`](../demos/mitmproxy/README.md) as `/usr/local/bin/claude-via-mitmproxy.sh`
+  (embedded into customData by `main.bicep`, so local changes are deployed without pushing).
+  Its mitmweb UI is published at `https://<host>:8081` (Caddy → `127.0.0.1:18081`, random token per run).
+  Requires a Claude Code login on the VM first.
+- Caddy obtains a Let's Encrypt certificate for 443/8443/8081 (TLS-ALPN via 443 only, so port 80 stays free for apps).
 - PostgreSQL, code-server and Caddy start automatically on boot.
 - build-essential, git, vim, curl, jq, ripgrep, tmux, …
 - Setup log: `/var/log/workshop-setup.log`; boot diagnostics/serial console enabled in the portal.

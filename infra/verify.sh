@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks every VM in $RESOURCE_GROUP: SSH port reachable, cloud-init finished,
-# tool versions (node, npm, claude, gh, psql, git), services, ~/starter (.env, deps, DB), ports, HTTPS.
+# tool versions (node, npm, claude, gh, psql, git, mitmweb), services, ~/starter (.env, deps, DB), ports, HTTPS.
 # Waits for cloud-init to finish if it is still running.
 #
 #   ./verify.sh
@@ -29,6 +29,7 @@ echo "psql:   $(psql --version 2>&1)"
 echo "git:    $(git --version 2>&1)"
 echo "pg:     $(psql -h localhost -tAc 'select 1' 2>&1 | head -1) (1 = ok, via ~/.pgpass)"
 echo "code-server: $(code-server --version 2>&1 | head -1)"
+echo "mitmweb: $(mitmweb --version 2>&1 | head -1), demo script: $(command -v claude-via-mitmproxy.sh || echo MISSING)"
 echo "playwright chromium: $(ls -d "$HOME"/.cache/ms-playwright/chromium-* 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ' || true)"
 if cd "$HOME/starter" 2>/dev/null; then
   echo "starter: commits=$(git rev-list --count HEAD 2>&1) node_modules=$([ -d node_modules ] && echo yes || echo NO) .env=$(stat -c %a .env 2>/dev/null || echo MISSING)"
@@ -63,6 +64,7 @@ for vm in $VMS; do
       # code-server via Caddy with a publicly trusted certificate (no -k!)
       echo "  code-server https: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn/healthz" || true) (200 = ok, 000 = TLS/connection failed)"
       echo "  app https :8443: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn:8443/" || true) (502 = cert ok but no app on :3000 yet, 000 = TLS/connection failed)"
+      echo "  mitmweb https :8081: $(curl -s -o /dev/null -w '%{http_code}' --max-time 15 "https://$fqdn:8081/" || true) (502 = cert ok, no claude-via-mitmproxy.sh running, 000 = TLS/connection failed)"
     } >"$OUT/$vm.txt"
   ) &
 done

@@ -52,6 +52,7 @@ param openPorts array = [
   80
   443
   8443
+  8081
   8080
   18888
   5432
@@ -59,7 +60,11 @@ param openPorts array = [
 
 var suffix = take(uniqueString(resourceGroup().id), 6)
 var dnsLabels = [for i in range(0, vmCount): '${namePrefix}-${padLeft(i, 2, '0')}-${suffix}']
-var cloudInit = replace(loadTextContent('cloud-init.yaml'), '__ADMIN_USER__', adminUsername)
+var cloudInit = replace(
+  replace(loadTextContent('cloud-init.yaml'), '__ADMIN_USER__', adminUsername),
+  '__MITM_SCRIPT_B64__',
+  loadFileAsBase64('../demos/mitmproxy/claude-via-mitmproxy.sh')
+)
 
 module nsg 'br/public:avm/res/network/network-security-group:0.5.4' = {
   name: 'nsg'

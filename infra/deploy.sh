@@ -228,7 +228,8 @@ cat >>"$MD" <<EOF
 - **Browser (falls SSH im Firmennetz blockiert ist):** \`https://<host>\` → VS Code inkl. Terminal, Passwort = SSH-Passwort.
 - **Starter-Projekt:** \`~/starter\` (Abhängigkeiten installiert, DB migriert). \`cd ~/starter && npm run dev\` → \`https://<host>:8443\`. Der Demo-Login (\`DEMO_USER_EMAIL\` / \`DEMO_USER_PASSWORD\`) steht in \`~/starter/.env\`.
 - **PostgreSQL** (DB \`$ADMIN_USER\`): \`postgres://$ADMIN_USER:<PG-Passwort>@<host>:5432/$ADMIN_USER\`; auf der VM selbst \`localhost\`, \`psql\` ohne Passwort (~/.pgpass).
-- Offene Ports: 22, 80, 443 (code-server), 8443 (→ localhost:3000), 8080, 18888, 5432.
+- **mitmproxy-Demo:** \`claude-via-mitmproxy.sh "Hi"\` (vorher einmal \`claude auth login\`), Web-UI unter der ausgegebenen URL \`https://<host>:8081/?token=...\`.
+- Offene Ports: 22, 80, 443 (code-server), 8443 (→ localhost:3000), 8081 (mitmweb), 8080, 18888, 5432.
 EOF
 
 log "Done. Credentials:"
