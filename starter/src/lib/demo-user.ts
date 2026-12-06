@@ -1,7 +1,7 @@
 import { auth } from "./auth";
 
-// The one login of the app. Credentials come from the environment (set on the workshop VMs,
-// otherwise via .env); the password is synced on every server start so it can be rotated.
+// The one login of the app, from DEMO_USER_EMAIL / DEMO_USER_PASSWORD (.env; pre-filled on the
+// workshop VMs). The password is synced on every server start so it can be changed in .env.
 export async function ensureDemoUser() {
   const email = process.env.DEMO_USER_EMAIL;
   const password = process.env.DEMO_USER_PASSWORD;

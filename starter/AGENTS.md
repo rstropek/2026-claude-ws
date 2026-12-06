@@ -8,14 +8,13 @@ extended step by step during the workshop. Not production code: one shared login
 
 - Each participant works on their own Ubuntu VM in Azure (SSH or code-server at `https://<host>`).
   Trusted, throwaway environment; everything is deleted after the workshop.
-- Postgres runs on the VM: role and DB `dev`, password in `~/.pgpass`, so `psql` needs no password.
+- On the VM, `~/starter` is ready to go: dependencies installed, migrations applied, and a
+  per-VM `.env` with `DATABASE_URL` (local Postgres, role and DB `dev`), the demo login
+  (`DEMO_USER_EMAIL`, `DEMO_USER_PASSWORD`), and `BETTER_AUTH_SECRET`.
+- The app is reachable from the internet, so everything requires login with that one demo user.
 - `next dev` listens on port 3000; Caddy serves it at `https://<host>:8443`.
   Ports 8080 and 18888 are open for plain HTTP (80 needs sudo).
-- The app is reachable from the internet, so everything requires login with one shared
-  demo user. `DEMO_USER_EMAIL`, `DEMO_USER_PASSWORD`, `BETTER_AUTH_SECRET` are preset as
-  environment variables on the VM.
-- Outside the VM: `docker compose up -d` starts a local Postgres; set the variables in `.env`
-  (see `.env.example`).
+- Outside the VM: `docker compose up -d` starts a local Postgres; create `.env` from `.env.example`.
 
 <!-- BEGIN:nextjs-agent-rules -->
 
@@ -60,9 +59,12 @@ typescript-eslint) do not work. `@playwright/test` is pinned to the browser prei
 ## Commands
 
 ```bash
-cp .env.example .env        # once; pick the DATABASE_URL for your environment
+# Outside the VM only (already done on the VM):
+cp .env.example .env        # then fill in the values
 npm install
-npx playwright install --with-deps chromium   # once, outside the VM (preinstalled there)
+npx playwright install --with-deps chromium
+
+# Everywhere:
 npm run dev                 # http://localhost:3000
 npm run lint                # Biome lint + format check; `npm run format` fixes
 npm run typecheck
