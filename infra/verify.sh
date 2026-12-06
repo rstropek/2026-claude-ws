@@ -35,6 +35,7 @@ if cd "$HOME/starter" 2>/dev/null; then
   echo "starter: commits=$(git rev-list --count HEAD 2>&1) node_modules=$([ -d node_modules ] && echo yes || echo NO) .env=$(stat -c %a .env 2>/dev/null || echo MISSING)"
   echo "starter .env keys: $(grep -oE '^[A-Z_]+=' .env 2>/dev/null | tr -d '=' | tr '\n' ' ')"
   echo "starter db migrations: $(psql -h localhost -tAc 'select count(*) from drizzle.__drizzle_migrations' 2>&1 | head -1)"
+  echo "stop hook demo: $([ -x "$HOME/demos/stop-hook/.claude/hooks/qa-gate.sh" ] && echo yes || echo MISSING)"
 else
   echo "starter: MISSING"
 fi

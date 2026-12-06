@@ -217,12 +217,14 @@ write_files:
 
       # Starter project -> ~/starter as its own git repo (one initial commit, without the rest
       # of the workshop repo), dependencies installed. .env + DB migration: see setup.sh.
+      # demos/ -> ~/demos (e.g. the Stop hook files that attendees copy into ~/starter).
       STARTER_REPO="$2"
       STARTER_REF="$3"
       if [[ ! -d "$HOME/starter" ]]; then
         SRC=$(mktemp -d)
         git clone --depth 1 --branch "$STARTER_REF" "$STARTER_REPO" "$SRC"
         cp -a "$SRC/starter" "$HOME/starter"
+        cp -a "$SRC/demos" "$HOME/demos"
         rm -rf "$SRC"
         cd "$HOME/starter"
         git init -q -b main

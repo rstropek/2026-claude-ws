@@ -8,7 +8,7 @@ Creates one Ubuntu 24.04 VM per participant (+1 trainer VM `vm-claude-00`) in `r
 | `main.bicep` | VNet + NSG (ports 22, 80, 443, 8443, 8081, 8080, 18888, 5432) + N VMs via AVM `avm/res/compute/virtual-machine`, each with a public IP + DNS name. |
 | `cloud-init.yaml` | Installs dev tools, PostgreSQL, GitHub CLI, Node.js LTS (nvm), Claude Code, Playwright Chromium, mitmproxy, code-server + Caddy, and copies the starter project to `~/starter` incl. a per-VM `.env`. |
 | `deploy.sh` | Quota check, create RG, generate secrets, roll out the deployment stack (with retry), write credentials. |
-| `verify.sh` | Checks per VM: cloud-init finished, tool versions, Postgres, services, `~/starter` (.env, deps, DB migrations), ports, HTTPS certificate. |
+| `verify.sh` | Checks per VM: cloud-init finished, tool versions, Postgres, services, `~/starter` (.env, deps, DB migrations), `~/demos`, ports, HTTPS certificate. |
 | `destroy.sh` | Deletes all resources in the RG (the RG itself is kept, empty). |
 
 ## Workflow
@@ -54,6 +54,8 @@ az vm delete -g rg-claude-workshop -n vm-claude-07 --yes
   (embedded into customData by `main.bicep`, so local changes are deployed without pushing).
   Its mitmweb UI is published at `https://<host>:8081` (Caddy → `127.0.0.1:18081`, random token per run).
   Requires a Claude Code login on the VM first.
+- **Stop hook demo:** the repo's `demos/` folder is copied to `~/demos` (from the same clone as the starter,
+  so push before deploying). Attendees copy [`demos/stop-hook/.claude`](../demos/stop-hook/README.md) into `~/starter`.
 - Caddy obtains a Let's Encrypt certificate for 443/8443/8081 (TLS-ALPN via 443 only, so port 80 stays free for apps).
 - PostgreSQL, code-server and Caddy start automatically on boot.
 - build-essential, git, vim, curl, jq, ripgrep, tmux, …

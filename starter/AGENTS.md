@@ -69,11 +69,12 @@ npm run dev                 # http://localhost:3000
 npm run lint                # Biome lint + format check; `npm run format` fixes
 npm run typecheck
 npm test                    # unit + integration (uses <db>_test)
+npm run check               # lint + typecheck + test in one command
 npm run test:e2e            # builds and serves on :3100 against <db>_e2e
 npm run db:generate -- --name <change>   # after editing src/db/schema.ts
 ```
 
-Before finishing a change: `npm run lint && npm run typecheck && npm test && npm run test:e2e`.
+Before finishing a change: `npm run check && npm run test:e2e`.
 
 ## Maintaining this file
 
