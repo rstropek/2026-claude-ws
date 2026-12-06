@@ -57,6 +57,8 @@ az vm delete -g rg-claude-workshop -n vm-claude-07 --yes
   Requires a Claude Code login on the VM first.
 - **Stop hook demo:** the repo's `demos/` folder is copied to `~/demos` (from the same clone as the starter,
   so push before deploying). Attendees copy [`demos/stop-hook/.claude`](../demos/stop-hook/README.md) into `~/starter`.
+- **Headless storybook:** [`storybook.md`](../storybook.md) uses `~/demos/headless` (schemas, jq filter, review rubric) and
+  `~/demos/agent-sdk` (Agent SDK program, `npm ci` done during setup). Requires a Claude Code login on the VM first.
 - Caddy obtains a Let's Encrypt certificate for 443/8443/8081 (TLS-ALPN via 443 only, so port 80 stays free for apps).
 - PostgreSQL, code-server and Caddy start automatically on boot.
 - build-essential, git, vim, curl, jq, ripgrep, tmux, …

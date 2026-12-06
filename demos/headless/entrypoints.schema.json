@@ -1,0 +1,28 @@
+{
+  "type": "object",
+  "properties": {
+    "entrypoints": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "kind": { "type": "string", "enum": ["page", "server-action", "route-handler"] },
+          "name": { "type": "string", "description": "URL path for pages and route handlers, function name for Server Actions" },
+          "file": { "type": "string" },
+          "line": { "type": "integer" },
+          "checksSession": {
+            "type": "boolean",
+            "description": "true if it calls requireUser() (or validates the session another way) before it touches data"
+          },
+          "data": {
+            "type": "array",
+            "items": { "type": "string" },
+            "description": "Tables it reads or writes, e.g. 'parties (read)'"
+          }
+        },
+        "required": ["kind", "name", "file", "line", "checksSession", "data"]
+      }
+    }
+  },
+  "required": ["entrypoints"]
+}

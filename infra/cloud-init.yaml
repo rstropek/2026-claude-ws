@@ -224,7 +224,8 @@ write_files:
 
       # Starter project -> ~/starter as its own git repo (one initial commit, without the rest
       # of the workshop repo), dependencies installed. .env + DB migration: see setup.sh.
-      # demos/ -> ~/demos (e.g. the Stop hook files that attendees copy into ~/starter).
+      # demos/ -> ~/demos (e.g. the Stop hook files that attendees copy into ~/starter, the headless
+      # storybook assets and the Agent SDK program, whose dependencies are installed here).
       STARTER_REPO="$2"
       STARTER_REF="$3"
       if [[ ! -d "$HOME/starter" ]]; then
@@ -238,6 +239,8 @@ write_files:
         git add -A
         git -c user.name="Workshop" -c user.email="workshop@example.com" commit -q -m "Starter project"
         npm ci
+        # Agent SDK demo program (party-maintainer), run from ~/starter
+        cd "$HOME/demos/agent-sdk" && npm ci
         cd "$HOME"
       fi
 
