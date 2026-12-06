@@ -28,6 +28,9 @@ packages:
   - net-tools
   - python3
   - python3-pip
+  - python3-venv
+  - python3-dev
+  - python-is-python3
   - postgresql
   - postgresql-contrib
   - postgresql-client
@@ -211,6 +214,10 @@ write_files:
       grep -q 'HOME/.local/bin' "$HOME/.bashrc" \
         || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
       "$HOME/.local/bin/claude" --version
+
+      # uv (Python package/project manager, incl. uvx) -> ~/.local/bin, PATH already set above
+      curl -LsSf https://astral.sh/uv/install.sh | env UV_NO_MODIFY_PATH=1 sh
+      "$HOME/.local/bin/uv" --version
 
       # Playwright Chromium browser -> ~/.cache/ms-playwright (system deps are installed by setup.sh as root)
       npx -y "playwright@${PLAYWRIGHT_VERSION}" install chromium

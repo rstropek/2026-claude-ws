@@ -6,7 +6,7 @@ Creates one Ubuntu 24.04 VM per participant (+1 trainer VM `vm-claude-00`) in `r
 |---|---|
 | `config.sh` | Defaults (RG, region `swedencentral`, `Standard_D2s_v5`, user `dev`, 12 participants, demo user email, starter repo/branch). Each can be overridden via env var. |
 | `main.bicep` | VNet + NSG (ports 22, 80, 443, 8443, 8081, 8080, 18888, 5432) + N VMs via AVM `avm/res/compute/virtual-machine`, each with a public IP + DNS name. |
-| `cloud-init.yaml` | Installs dev tools, PostgreSQL, GitHub CLI, Node.js LTS (nvm), Claude Code, Playwright Chromium, mitmproxy, code-server + Caddy, and copies the starter project to `~/starter` incl. a per-VM `.env`. |
+| `cloud-init.yaml` | Installs dev tools, PostgreSQL, GitHub CLI, Node.js LTS (nvm), Claude Code, Python 3 + uv, Playwright Chromium, mitmproxy, code-server + Caddy, and copies the starter project to `~/starter` incl. a per-VM `.env`. |
 | `deploy.sh` | Quota check, create RG, generate secrets, roll out the deployment stack (with retry), write credentials. |
 | `verify.sh` | Checks per VM: cloud-init finished, tool versions, Postgres, services, `~/starter` (.env, deps, DB migrations), `~/demos`, ports, HTTPS certificate. |
 | `destroy.sh` | Deletes all resources in the RG (the RG itself is kept, empty). |
@@ -45,6 +45,7 @@ az vm delete -g rg-claude-workshop -n vm-claude-07 --yes
   `cd ~/starter && npm run dev` → `https://<host>:8443`.
   These values are deliberately *not* exported globally (e.g. `/etc/environment`), because Next.js gives real env vars precedence over `.env`.
 - Node.js LTS via nvm, Claude Code (`claude`), GitHub CLI (`gh`), all without auth
+- Python 3 (Ubuntu 24.04 system Python 3.12; `python`, `pip`, `venv`) and `uv`/`uvx` in `~/.local/bin`. System pip refuses global installs (PEP 668): use `uv` or a venv.
 - Playwright Chromium + system libraries (`PLAYWRIGHT_VERSION` in `cloud-init.yaml`, matching `@playwright/test` in the starter). On version drift: `npx playwright install chromium` (no sudo).
 - PostgreSQL, reachable from the internet: `postgres://dev:<PG password>@<host>:5432/dev` (superuser role `dev`, own random password per VM). On the VM, `psql` works without a password (`~/.pgpass`).
 - code-server (VS Code in the browser incl. terminal) at `https://<host>`, as a fallback in case SSH is blocked by corporate networks. Password = SSH password.

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks every VM in $RESOURCE_GROUP: SSH port reachable, cloud-init finished,
-# tool versions (node, npm, claude, gh, psql, git, mitmweb), services, ~/starter (.env, deps, DB), ports, HTTPS.
+# tool versions (node, npm, claude, gh, psql, git, python, uv, mitmweb), services, ~/starter (.env, deps, DB), ports, HTTPS.
 # Waits for cloud-init to finish if it is still running.
 #
 #   ./verify.sh
@@ -27,6 +27,8 @@ echo "claude: $(claude --version 2>&1)"
 echo "gh:     $(gh --version 2>&1 | head -1)"
 echo "psql:   $(psql --version 2>&1)"
 echo "git:    $(git --version 2>&1)"
+echo "python: $(python --version 2>&1), venv: $(python3 -c 'import venv, ensurepip' 2>/dev/null && echo ok || echo MISSING)"
+echo "uv:     $(uv --version 2>&1)"
 echo "pg:     $(psql -h localhost -tAc 'select 1' 2>&1 | head -1) (1 = ok, via ~/.pgpass)"
 echo "code-server: $(code-server --version 2>&1 | head -1)"
 echo "mitmweb: $(mitmweb --version 2>&1 | head -1), demo script: $(command -v claude-via-mitmproxy.sh || echo MISSING)"
