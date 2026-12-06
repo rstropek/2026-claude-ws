@@ -1,0 +1,188 @@
+#cloud-config
+# Provisioning for the workshop VMs (Ubuntu 24.04).
+# __ADMIN_USER__ is replaced by main.bicep with the VM admin user.
+# Progress log on the VM: /var/log/workshop-setup.log
+# Finished marker:        /opt/workshop/READY
+
+ssh_pwauth: true
+package_update: true
+package_upgrade: false
+
+packages:
+  - build-essential
+  - git
+  - vim
+  - nano
+  - curl
+  - wget
+  - ca-certificates
+  - gnupg
+  - unzip
+  - zip
+  - jq
+  - tree
+  - htop
+  - tmux
+  - ripgrep
+  - fd-find
+  - net-tools
+  - python3
+  - python3-pip
+  - postgresql
+  - postgresql-contrib
+  - postgresql-client
+
+write_files:
+  - path: /opt/workshop/setup.sh
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env bash
+      set -euxo pipefail
+      exec > >(tee -a /var/log/workshop-setup.log) 2>&1
+
+      U="__ADMIN_USER__"
+      NVM_VERSION="v0.41.0"
+      export DEBIAN_FRONTEND=noninteractive
+      export HOME=/root   # cloud-init runcmd has no HOME; the code-server installer needs it
+      # Must match @playwright/test in the starter project (browser revision is version-specific)
+      export PLAYWRIGHT_VERSION="1.65.2"
+
+      # --- GitHub CLI (official apt repo, no auth) ---
+      install -d -m 755 /etc/apt/keyrings
+      curl -fsSL https://cli.github.com/packages/githubcli-archive-keyring.gpg \
+        -o /etc/apt/keyrings/githubcli-archive-keyring.gpg
+      chmod go+r /etc/apt/keyrings/githubcli-archive-keyring.gpg
+      echo "deb [arch=$(dpkg --print-architecture) signed-by=/etc/apt/keyrings/githubcli-archive-keyring.gpg] https://cli.github.com/packages stable main" \
+        > /etc/apt/sources.list.d/github-cli.list
+      apt-get update
+      apt-get install -y gh
+
+      # --- PostgreSQL: superuser role + DB for the admin user, reachable from the internet ---
+      # Connection string: postgres://$U:<pg password>@<host>:5432/$U
+      PGPW="__PG_PASSWORD__"
+      systemctl enable --now postgresql
+      sudo -u postgres psql -v ON_ERROR_STOP=1 <<SQL
+      DO \$\$
+      BEGIN
+        IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '$U') THEN
+          CREATE ROLE "$U" LOGIN SUPERUSER CREATEDB;
+        END IF;
+      END
+      \$\$;
+      ALTER ROLE "$U" PASSWORD '$PGPW';
+      SQL
+      sudo -u postgres psql -tAc "SELECT 1 FROM pg_database WHERE datname='$U'" | grep -q 1 \
+        || sudo -u postgres createdb -O "$U" "$U"
+      PGDIR=$(ls -d /etc/postgresql/*/main | sort -V | tail -1)
+      echo "listen_addresses = '*'" > "$PGDIR/conf.d/workshop.conf"
+      grep -q 'workshop: remote access' "$PGDIR/pg_hba.conf" || cat >> "$PGDIR/pg_hba.conf" <<HBA
+      # workshop: remote access with password
+      host    all    all    0.0.0.0/0    scram-sha-256
+      host    all    all    ::/0         scram-sha-256
+      HBA
+      systemctl restart postgresql
+      # ~/.pgpass so psql works without typing the password
+      echo "*:5432:*:$U:$PGPW" > "/home/$U/.pgpass"
+      chown "$U:$U" "/home/$U/.pgpass"
+      chmod 600 "/home/$U/.pgpass"
+
+      # --- Auth env vars for the starter app (better-auth demo user) ---
+      # /etc/environment is read by PAM (SSH logins, su) and by code-server via a systemd drop-in.
+      grep -q '^DEMO_USER_EMAIL=' /etc/environment || cat >> /etc/environment <<'ENV'
+      DEMO_USER_EMAIL="__DEMO_USER_EMAIL__"
+      DEMO_USER_PASSWORD="__DEMO_USER_PASSWORD__"
+      BETTER_AUTH_SECRET="__BETTER_AUTH_SECRET__"
+      ENV
+      install -d /etc/systemd/system/code-server@.service.d
+      printf '[Service]\nEnvironmentFile=/etc/environment\n' \
+        > /etc/systemd/system/code-server@.service.d/workshop-env.conf
+      systemctl daemon-reload
+
+      # --- code-server (VS Code in the browser incl. terminal), behind Caddy on 443 ---
+      # For attendees whose network blocks SSH. URL: https://__FQDN__ (password = SSH password)
+      # code-server listens on localhost only; Caddy gets a Let's Encrypt cert via TLS-ALPN
+      # (port 443 only, so ports 80/8080 stay free for the workshop apps).
+      curl -fsSL https://code-server.dev/install.sh | sh
+      install -d -o "$U" -g "$U" "/home/$U/.config" "/home/$U/.config/code-server"
+      cat > "/home/$U/.config/code-server/config.yaml" <<CFG
+      bind-addr: 127.0.0.1:13337
+      auth: password
+      password: "__CODE_PASSWORD__"
+      cert: false
+      CFG
+      chown "$U:$U" "/home/$U/.config/code-server/config.yaml"
+      chmod 600 "/home/$U/.config/code-server/config.yaml"
+      systemctl enable --now "code-server@$U"
+
+      curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/gpg.key \
+        | gpg --batch --yes --dearmor -o /usr/share/keyrings/caddy-stable-archive-keyring.gpg
+      curl -fsSL https://dl.cloudsmith.io/public/caddy/stable/debian.deb.txt \
+        > /etc/apt/sources.list.d/caddy-stable.list
+      chmod o+r /usr/share/keyrings/caddy-stable-archive-keyring.gpg /etc/apt/sources.list.d/caddy-stable.list
+      apt-get update
+      apt-get install -y caddy
+      cat > /etc/caddy/Caddyfile <<'CADDY'
+      {
+      	auto_https disable_redirects
+      }
+      https://__FQDN__ {
+      	tls {
+      		issuer acme {
+      			disable_http_challenge
+      		}
+      	}
+      	reverse_proxy 127.0.0.1:13337
+      }
+      # Demo apps: https://__FQDN__:8443 -> app on localhost:3000 (same certificate)
+      https://__FQDN__:8443 {
+      	tls {
+      		issuer acme {
+      			disable_http_challenge
+      		}
+      	}
+      	reverse_proxy 127.0.0.1:3000
+      }
+      CADDY
+      systemctl enable caddy
+      systemctl restart caddy
+
+      # --- Node.js (nvm) + Claude Code for the admin user ---
+      cd /tmp
+      sudo -u "$U" -H bash /opt/workshop/setup-user.sh "$PLAYWRIGHT_VERSION"
+
+      # --- Playwright system libraries for Chromium (needs root, uses the user's nvm Node) ---
+      NODE_BIN_DIR=$(sudo -u "$U" -H bash -c '. "$HOME/.nvm/nvm.sh" >/dev/null; dirname "$(nvm which default)"')
+      PATH="$NODE_BIN_DIR:$PATH" npx -y "playwright@${PLAYWRIGHT_VERSION}" install-deps chromium
+
+      touch /opt/workshop/READY
+      echo "Workshop setup finished."
+
+  - path: /opt/workshop/setup-user.sh
+    permissions: '0755'
+    content: |
+      #!/usr/bin/env bash
+      # Runs as the admin user (HOME set). No 'set -u': nvm.sh is not nounset-safe.
+      set -exo pipefail
+      cd "$HOME"
+      NVM_VERSION="v0.41.0"
+      PLAYWRIGHT_VERSION="$1"
+
+      # Node.js LTS via nvm
+      curl -fsSL "https://raw.githubusercontent.com/nvm-sh/nvm/${NVM_VERSION}/install.sh" | bash
+      export NVM_DIR="$HOME/.nvm"
+      . "$NVM_DIR/nvm.sh"
+      nvm install --lts
+      nvm alias default 'lts/*'
+      node -v
+
+      # Claude Code CLI (native installer, no auth)
+      curl -fsSL https://claude.ai/install.sh | bash
+      grep -q 'HOME/.local/bin' "$HOME/.bashrc" \
+        || echo 'export PATH="$HOME/.local/bin:$PATH"' >> "$HOME/.bashrc"
+      "$HOME/.local/bin/claude" --version
+
+      # Playwright Chromium browser -> ~/.cache/ms-playwright (system deps are installed by setup.sh as root)
+      npx -y "playwright@${PLAYWRIGHT_VERSION}" install chromium
+
+runcmd:
+  - [bash, /opt/workshop/setup.sh]

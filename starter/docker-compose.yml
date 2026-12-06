@@ -1,0 +1,16 @@
+# Optional: local Postgres for development outside the workshop VM.
+# Use with DATABASE_URL=postgres://dev:dev@localhost:5432/dev (see .env.example).
+services:
+  db:
+    image: postgres:18
+    environment:
+      POSTGRES_USER: dev
+      POSTGRES_PASSWORD: dev
+      POSTGRES_DB: dev
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+volumes:
+  pgdata:
