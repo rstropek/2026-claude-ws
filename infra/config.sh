@@ -9,3 +9,5 @@ NAME_PREFIX="${NAME_PREFIX:-claude}"
 ADMIN_USER="${ADMIN_USER:-dev}"
 STACK_NAME="${STACK_NAME:-stack-claude-workshop}"
 DEMO_USER_EMAIL="${DEMO_USER_EMAIL:-demo@example.com}"   # starter app login, same on all VMs
+STARTER_REPO="${STARTER_REPO:-https://github.com/rstropek/2026-claude-ws.git}"  # its starter/ -> ~/starter
+STARTER_REF="${STARTER_REF:-main}"

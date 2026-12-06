@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Checks every VM in $RESOURCE_GROUP: SSH port reachable, cloud-init finished,
-# and tool versions (node, npm, claude, gh, psql, git) for the admin user.
+# tool versions (node, npm, claude, gh, psql, git), services, ~/starter (.env, deps, DB), ports, HTTPS.
 # Waits for cloud-init to finish if it is still running.
 #
 #   ./verify.sh
@@ -30,13 +30,19 @@ echo "git:    $(git --version 2>&1)"
 echo "pg:     $(psql -h localhost -tAc 'select 1' 2>&1 | head -1) (1 = ok, via ~/.pgpass)"
 echo "code-server: $(code-server --version 2>&1 | head -1)"
 echo "playwright chromium: $(ls -d "$HOME"/.cache/ms-playwright/chromium-* 2>/dev/null | xargs -r -n1 basename | tr '\n' ' ' || true)"
+if cd "$HOME/starter" 2>/dev/null; then
+  echo "starter: commits=$(git rev-list --count HEAD 2>&1) node_modules=$([ -d node_modules ] && echo yes || echo NO) .env=$(stat -c %a .env 2>/dev/null || echo MISSING)"
+  echo "starter .env keys: $(grep -oE '^[A-Z_]+=' .env 2>/dev/null | tr -d '=' | tr '\n' ' ')"
+  echo "starter db migrations: $(psql -h localhost -tAc 'select count(*) from drizzle.__drizzle_migrations' 2>&1 | head -1)"
+else
+  echo "starter: MISSING"
+fi
 INNER
 chmod 755 /tmp/ws-check.sh
 cd /tmp && sudo -u "$U" -H bash /tmp/ws-check.sh
 rm -f /tmp/ws-check.sh
 echo "services: postgresql=$(systemctl is-enabled postgresql)/$(systemctl is-active postgresql) code-server=$(systemctl is-active code-server@$U) caddy=$(systemctl is-active caddy)"
-echo "env via PAM (ssh/su login): $(su - "$U" -c 'echo ${DEMO_USER_EMAIL:+DEMO_USER_EMAIL} ${DEMO_USER_PASSWORD:+DEMO_USER_PASSWORD} ${BETTER_AUTH_SECRET:+BETTER_AUTH_SECRET}')"
-echo "env in code-server: $(tr '\0' '\n' < /proc/$(systemctl show -p MainPID --value code-server@$U)/environ 2>/dev/null | grep -oE '^(DEMO_USER_EMAIL|DEMO_USER_PASSWORD|BETTER_AUTH_SECRET)=' | tr -d '=' | tr '\n' ' ')"
+echo "demo env vars NOT global (else they override .env): $(grep -qE '^(DEMO_USER|BETTER_AUTH)' /etc/environment && echo NO || echo yes)"
 echo "port 80 free for apps: $(ss -ltn 'sport = :80' | tail -n +2 | grep -q . && echo NO || echo yes)"
 EOF
 REMOTE="${REMOTE//__ADMIN_USER__/$ADMIN_USER}"

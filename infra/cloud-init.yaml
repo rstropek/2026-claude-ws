@@ -86,18 +86,6 @@ write_files:
       chown "$U:$U" "/home/$U/.pgpass"
       chmod 600 "/home/$U/.pgpass"
 
-      # --- Auth env vars for the starter app (better-auth demo user) ---
-      # /etc/environment is read by PAM (SSH logins, su) and by code-server via a systemd drop-in.
-      grep -q '^DEMO_USER_EMAIL=' /etc/environment || cat >> /etc/environment <<'ENV'
-      DEMO_USER_EMAIL="__DEMO_USER_EMAIL__"
-      DEMO_USER_PASSWORD="__DEMO_USER_PASSWORD__"
-      BETTER_AUTH_SECRET="__BETTER_AUTH_SECRET__"
-      ENV
-      install -d /etc/systemd/system/code-server@.service.d
-      printf '[Service]\nEnvironmentFile=/etc/environment\n' \
-        > /etc/systemd/system/code-server@.service.d/workshop-env.conf
-      systemctl daemon-reload
-
       # --- code-server (VS Code in the browser incl. terminal), behind Caddy on 443 ---
       # For attendees whose network blocks SSH. URL: https://__FQDN__ (password = SSH password)
       # code-server listens on localhost only; Caddy gets a Let's Encrypt cert via TLS-ALPN
@@ -146,9 +134,28 @@ write_files:
       systemctl enable caddy
       systemctl restart caddy
 
-      # --- Node.js (nvm) + Claude Code for the admin user ---
+      # --- Node.js (nvm), Claude Code, Playwright browser, starter project for the admin user ---
       cd /tmp
-      sudo -u "$U" -H bash /opt/workshop/setup-user.sh "$PLAYWRIGHT_VERSION"
+      sudo -u "$U" -H bash /opt/workshop/setup-user.sh "$PLAYWRIGHT_VERSION" "__STARTER_REPO__" "__STARTER_REF__"
+
+      # --- Starter app config: per-VM .env (attendees find their demo login here) ---
+      # Written only once so attendees' edits survive a re-run. Values are NOT also exported via
+      # /etc/environment: Next.js gives real env vars precedence over .env.
+      ENVF="/home/$U/starter/.env"
+      if [[ ! -f "$ENVF" ]]; then
+        cat > "$ENVF" <<ENV
+      # Workshop VM configuration for the starter app (generated during VM setup).
+      # Start the app with 'npm run dev', then open https://__FQDN__:8443 and log in with
+      # DEMO_USER_EMAIL / DEMO_USER_PASSWORD below.
+      DATABASE_URL="postgres://$U:$PGPW@localhost:5432/$U"
+      DEMO_USER_EMAIL="__DEMO_USER_EMAIL__"
+      DEMO_USER_PASSWORD="__DEMO_USER_PASSWORD__"
+      BETTER_AUTH_SECRET="__BETTER_AUTH_SECRET__"
+      ENV
+        chown "$U:$U" "$ENVF"
+        chmod 600 "$ENVF"
+      fi
+      sudo -u "$U" -H bash -c '. "$HOME/.nvm/nvm.sh" >/dev/null; cd "$HOME/starter" && npm run db:migrate'
 
       # --- Playwright system libraries for Chromium (needs root, uses the user's nvm Node) ---
       NODE_BIN_DIR=$(sudo -u "$U" -H bash -c '. "$HOME/.nvm/nvm.sh" >/dev/null; dirname "$(nvm which default)"')
@@ -183,6 +190,23 @@ write_files:
 
       # Playwright Chromium browser -> ~/.cache/ms-playwright (system deps are installed by setup.sh as root)
       npx -y "playwright@${PLAYWRIGHT_VERSION}" install chromium
+
+      # Starter project -> ~/starter as its own git repo (one initial commit, without the rest
+      # of the workshop repo), dependencies installed. .env + DB migration: see setup.sh.
+      STARTER_REPO="$2"
+      STARTER_REF="$3"
+      if [[ ! -d "$HOME/starter" ]]; then
+        SRC=$(mktemp -d)
+        git clone --depth 1 --branch "$STARTER_REF" "$STARTER_REPO" "$SRC"
+        cp -a "$SRC/starter" "$HOME/starter"
+        rm -rf "$SRC"
+        cd "$HOME/starter"
+        git init -q -b main
+        git add -A
+        git -c user.name="Workshop" -c user.email="workshop@example.com" commit -q -m "Starter project"
+        npm ci
+        cd "$HOME"
+      fi
 
 runcmd:
   - [bash, /opt/workshop/setup.sh]

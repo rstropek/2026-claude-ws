@@ -33,9 +33,15 @@ param pgPasswords object
 @description('Login (email) of the starter app demo user, same on all VMs.')
 param demoUserEmail string = 'demo@example.com'
 
-@description('Secure object { demoUserPassword: "...", betterAuthSecrets: [ one per VM ] } for the starter app (better-auth).')
+@description('Secure object { demoUserPasswords: [ one per VM ], betterAuthSecrets: [ one per VM ] } for the starter app (better-auth), written to ~/starter/.env.')
 @secure()
 param appSecrets object
+
+@description('Git repository whose starter/ folder is copied to ~/starter on every VM (must be public).')
+param starterRepoUrl string = 'https://github.com/rstropek/2026-claude-ws.git'
+
+@description('Branch or tag of starterRepoUrl to use.')
+param starterRef string = 'main'
 
 @description('OS disk size in GB.')
 param osDiskSizeGB int = 64
@@ -134,8 +140,10 @@ module vms 'br/public:avm/res/compute/virtual-machine:0.23.0' = [
           { key: '__CODE_PASSWORD__', value: adminPasswords.values[i] }
           { key: '__FQDN__', value: '${dnsLabels[i]}.${location}.cloudapp.azure.com' }
           { key: '__DEMO_USER_EMAIL__', value: demoUserEmail }
-          { key: '__DEMO_USER_PASSWORD__', value: appSecrets.demoUserPassword }
+          { key: '__DEMO_USER_PASSWORD__', value: appSecrets.demoUserPasswords[i] }
           { key: '__BETTER_AUTH_SECRET__', value: appSecrets.betterAuthSecrets[i] }
+          { key: '__STARTER_REPO__', value: starterRepoUrl }
+          { key: '__STARTER_REF__', value: starterRef }
         ],
         cloudInit,
         (text, r) => replace(string(text), r.key, r.value)

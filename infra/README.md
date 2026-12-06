@@ -4,11 +4,11 @@ Creates one Ubuntu 24.04 VM per participant (+1 trainer VM `vm-claude-00`) in `r
 
 | File | Purpose |
 |---|---|
-| `config.sh` | Defaults (RG, region `swedencentral`, `Standard_D2s_v5`, user `dev`, 12 participants, demo user email). Each can be overridden via env var. |
+| `config.sh` | Defaults (RG, region `swedencentral`, `Standard_D2s_v5`, user `dev`, 12 participants, demo user email, starter repo/branch). Each can be overridden via env var. |
 | `main.bicep` | VNet + NSG (ports 22, 80, 443, 8443, 8080, 18888, 5432) + N VMs via AVM `avm/res/compute/virtual-machine`, each with a public IP + DNS name. |
-| `cloud-init.yaml` | Installs dev tools, PostgreSQL, GitHub CLI, Node.js LTS (nvm), Claude Code, Playwright Chromium, code-server + Caddy, and sets the env vars for the starter app. |
+| `cloud-init.yaml` | Installs dev tools, PostgreSQL, GitHub CLI, Node.js LTS (nvm), Claude Code, Playwright Chromium, code-server + Caddy, and copies the starter project to `~/starter` incl. a per-VM `.env`. |
 | `deploy.sh` | Quota check, create RG, generate secrets, roll out the deployment stack (with retry), write credentials. |
-| `verify.sh` | Checks per VM: cloud-init finished, tool versions, Postgres, services, env vars, ports, HTTPS certificate. |
+| `verify.sh` | Checks per VM: cloud-init finished, tool versions, Postgres, services, `~/starter` (.env, deps, DB migrations), ports, HTTPS certificate. |
 | `destroy.sh` | Deletes all resources in the RG (the RG itself is kept, empty). |
 
 ## Workflow
@@ -22,7 +22,7 @@ cd infra
 
 Files in `infra/credentials/` (git-ignored, `chmod 600`):
 
-- `credentials-<ts>.md` / `.csv`: SSH user/password, host, PG password, demo app login to hand out
+- `credentials-<ts>.md` / `.csv`: SSH user/password, host, PG password to hand out (German handout; the CSV also contains each VM's demo app login)
 - `params-<ts>.json`: all deployment parameters incl. secrets (for repairs, see below)
 
 VMs where Azure botches OS provisioning (`OSProvisioningInternalError`, happened 2 out of 13 times in testing)
@@ -37,11 +37,16 @@ az vm delete -g rg-claude-workshop -n vm-claude-07 --yes
 
 ## On every VM
 
+- **Starter project** in `~/starter`: the `starter/` folder of `STARTER_REPO` (`config.sh`, default
+  `https://github.com/rstropek/2026-claude-ws`, branch `main`) as its own git repo with one initial commit,
+  `npm ci` done, DB migrated. The repo must be public and is cloned when the VM boots, so push starter changes before deploying.
+  `~/starter/.env` (chmod 600) holds `DATABASE_URL`, `DEMO_USER_EMAIL` (same everywhere), `DEMO_USER_PASSWORD` and
+  `BETTER_AUTH_SECRET` (both random per VM). Attendees find their demo app login there:
+  `cd ~/starter && npm run dev` → `https://<host>:8443`.
+  These values are deliberately *not* exported globally (e.g. `/etc/environment`), because Next.js gives real env vars precedence over `.env`.
 - Node.js LTS via nvm, Claude Code (`claude`), GitHub CLI (`gh`), all without auth
 - Playwright Chromium + system libraries (`PLAYWRIGHT_VERSION` in `cloud-init.yaml`, matching `@playwright/test` in the starter). On version drift: `npx playwright install chromium` (no sudo).
 - PostgreSQL, reachable from the internet: `postgres://dev:<PG password>@<host>:5432/dev` (superuser role `dev`, own random password per VM). On the VM, `psql` works without a password (`~/.pgpass`).
-- Env vars for the starter app in `/etc/environment` (applies to SSH logins and, via a systemd drop-in, to code-server):
-  `DEMO_USER_EMAIL` (same everywhere, `config.sh`), `DEMO_USER_PASSWORD` (one random password per deployment, listed in the credentials), `BETTER_AUTH_SECRET` (random per VM).
 - code-server (VS Code in the browser incl. terminal) at `https://<host>`, as a fallback in case SSH is blocked by corporate networks. Password = SSH password.
 - Demo apps with a valid certificate: app on `localhost:3000` (Next.js default) → `https://<host>:8443`. Plain HTTP via 80/8080/18888 still works.
 - Caddy obtains a Let's Encrypt certificate for 443/8443 (TLS-ALPN via 443 only, so port 80 stays free for apps).

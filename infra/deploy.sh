@@ -12,7 +12,7 @@
 # Further overrides via env vars, see config.sh.
 #
 # Result (git-ignored, chmod 600):
-#   credentials/credentials-<ts>.{csv,md}  SSH/PG/demo-app credentials to hand out
+#   credentials/credentials-<ts>.{csv,md}  SSH/PG credentials to hand out (CSV also has the demo-app logins)
 #   credentials/params-<ts>.json           deployment parameters incl. all secrets (needed for -r)
 #
 # VMs that fail OS provisioning (rare transient Azure error) are deleted and re-created
@@ -48,6 +48,7 @@ if [[ -n "$REUSE_PARAMS" ]]; then
   P() { jq -r ".parameters.$1.value" "$REUSE_PARAMS"; }
   VM_COUNT=$(P vmCount); LOCATION=$(P location); NAME_PREFIX=$(P namePrefix)
   VM_SIZE=$(P vmSize); ADMIN_USER=$(P adminUsername); DEMO_USER_EMAIL=$(P demoUserEmail)
+  STARTER_REPO=$(P starterRepoUrl); STARTER_REF=$(P starterRef)
   PARTICIPANTS=$((VM_COUNT - 1))
 else
   VM_COUNT=$((PARTICIPANTS + 1))
@@ -91,13 +92,19 @@ check_quota IPv4StandardSkuPublicIpAddresses "$NEW_VMS" "Standard IPv4 public IP
 
 echo
 echo "  Resource group : $RESOURCE_GROUP ($LOCATION)"
-echo "  VMs            : $VM_COUNT (vm-$NAME_PREFIX-00 = trainer, 01..$(printf %02d "$PARTICIPANTS") = participants), $EXISTING_VMS already exist"
+TN_RANGE=$( ((PARTICIPANTS > 0)) && printf ', 01..%02d = participants' "$PARTICIPANTS" || true)
+echo "  VMs            : $VM_COUNT (vm-$NAME_PREFIX-00 = trainer$TN_RANGE), $EXISTING_VMS already exist"
 echo "  Size           : $VM_SIZE ($VCPUS vCPUs each)"
 echo "  Admin user     : $ADMIN_USER"
+echo "  Starter        : $STARTER_REPO ($STARTER_REF) -> ~/starter"
 echo "  Secrets        : ${REUSE_PARAMS:-newly generated}"
 if ! $ASSUME_YES; then
   read -r -p "Proceed? [y/N] " a; [[ "$a" =~ ^[yY]$ ]] || exit 1
 fi
+
+# Anonymous check (no local credentials): the VMs clone without auth, so the repo must be public
+GIT_TERMINAL_PROMPT=0 git -c credential.helper= ls-remote --exit-code "$STARTER_REPO" "$STARTER_REF" >/dev/null 2>&1 \
+  || die "Starter repo $STARTER_REPO (ref $STARTER_REF) is not publicly reachable"
 
 # ---------------------------------------------------------------- resource group
 if [[ $(az group exists -n "$RESOURCE_GROUP") == "false" ]]; then
@@ -119,14 +126,13 @@ else
   gen_pw() {
     echo "$(randstr 'ABCDEFGHJKLMNPQRSTUVWXYZ' 3)$(randstr 'abcdefghijkmnpqrstuvwxyz' 4)-$(randstr '23456789' 4)"
   }
-  SSH_PW=(); PG_PW=(); AUTH_SECRETS=()
+  SSH_PW=(); PG_PW=(); DEMO_PW=(); AUTH_SECRETS=()
   for ((i = 0; i < VM_COUNT; i++)); do
     SSH_PW+=("$(gen_pw)")
     PG_PW+=("$(gen_pw)")
+    DEMO_PW+=("$(randstr 'A-HJ-NP-Za-km-z2-9' 16)")   # starter app login, in ~/starter/.env
     AUTH_SECRETS+=("$(openssl rand -base64 32)")
   done
-  # One shared password for the starter app's demo user (same on all VMs)
-  DEMO_PW=$(randstr 'A-HJ-NP-Za-km-z2-9' 20)
   toarr() { printf '%s\n' "$@" | jq -R . | jq -s .; }
 
   PARAM_FILE="credentials/params-$TS.json"
@@ -137,7 +143,9 @@ else
     --arg vmSize "$VM_SIZE" \
     --arg adminUsername "$ADMIN_USER" \
     --arg demoUserEmail "$DEMO_USER_EMAIL" \
-    --arg demoPw "$DEMO_PW" \
+    --arg starterRepoUrl "$STARTER_REPO" \
+    --arg starterRef "$STARTER_REF" \
+    --argjson demoPw "$(toarr "${DEMO_PW[@]}")" \
     --argjson sshPw "$(toarr "${SSH_PW[@]}")" \
     --argjson pgPw "$(toarr "${PG_PW[@]}")" \
     --argjson authSecrets "$(toarr "${AUTH_SECRETS[@]}")" \
@@ -151,9 +159,11 @@ else
         vmSize: {value: $vmSize},
         adminUsername: {value: $adminUsername},
         demoUserEmail: {value: $demoUserEmail},
+        starterRepoUrl: {value: $starterRepoUrl},
+        starterRef: {value: $starterRef},
         adminPasswords: {value: {values: $sshPw}},
         pgPasswords: {value: {values: $pgPw}},
-        appSecrets: {value: {demoUserPassword: $demoPw, betterAuthSecrets: $authSecrets}}
+        appSecrets: {value: {demoUserPasswords: $demoPw, betterAuthSecrets: $authSecrets}}
       }
     }' >"$PARAM_FILE")
 fi
@@ -188,7 +198,6 @@ log "Collecting public IPs / host names"
 PIPS=$(az network public-ip list -g "$RESOURCE_GROUP" -o json \
   --query "[].{name:name, ip:ipAddress, fqdn:dnsSettings.fqdn}")
 pv() { jq -r "$1" "$PARAM_FILE"; }
-DEMO_PW=$(pv .parameters.appSecrets.value.demoUserPassword)
 
 CSV="credentials/credentials-$TS.csv"
 MD="credentials/credentials-$TS.md"
@@ -196,8 +205,6 @@ MD="credentials/credentials-$TS.md"
 echo "vm,role,username,password,host,ip,ssh,pg_user,pg_password,pg_url,code_server_url,app_url,demo_user_email,demo_user_password" >"$CSV"
 {
   echo "# Workshop VMs ($TS)"
-  echo
-  echo "Demo-Login der Starter-App (alle VMs): \`$DEMO_USER_EMAIL\` / \`$DEMO_PW\`"
   echo
   echo "| VM | Rolle | SSH-User | SSH-Passwort | Host | IP | PG-User | PG-Passwort |"
   echo "|---|---|---|---|---|---|---|---|"
@@ -210,15 +217,16 @@ for ((i = 0; i < VM_COUNT; i++)); do
   ip=$(jq -r --arg p "$vm-pip" '.[] | select(.name==$p) | .ip' <<<"$PIPS")
   sshpw=$(pv ".parameters.adminPasswords.value.values[$i]")
   pgpw=$(pv ".parameters.pgPasswords.value.values[$i]")
+  demopw=$(pv ".parameters.appSecrets.value.demoUserPasswords[$i]")
   pgurl="postgres://$ADMIN_USER:$pgpw@$fqdn:5432/$ADMIN_USER"
-  echo "$vm,$role,$ADMIN_USER,$sshpw,$fqdn,$ip,ssh $ADMIN_USER@$fqdn,$ADMIN_USER,$pgpw,$pgurl,https://$fqdn,https://$fqdn:8443,$DEMO_USER_EMAIL,$DEMO_PW" >>"$CSV"
+  echo "$vm,$role,$ADMIN_USER,$sshpw,$fqdn,$ip,ssh $ADMIN_USER@$fqdn,$ADMIN_USER,$pgpw,$pgurl,https://$fqdn,https://$fqdn:8443,$DEMO_USER_EMAIL,$demopw" >>"$CSV"
   echo "| $vm | $role | \`$ADMIN_USER\` | \`$sshpw\` | \`$fqdn\` | $ip | \`$ADMIN_USER\` | \`$pgpw\` |" >>"$MD"
 done
 cat >>"$MD" <<EOF
 
 - **SSH:** \`ssh $ADMIN_USER@<host>\`, dann SSH-Passwort eingeben.
 - **Browser (falls SSH im Firmennetz blockiert ist):** \`https://<host>\` → VS Code inkl. Terminal, Passwort = SSH-Passwort.
-- **Demo-App mit HTTPS:** App auf Port 3000 starten → \`https://<host>:8443\`.
+- **Starter-Projekt:** \`~/starter\` (Abhängigkeiten installiert, DB migriert). \`cd ~/starter && npm run dev\` → \`https://<host>:8443\`. Der Demo-Login (\`DEMO_USER_EMAIL\` / \`DEMO_USER_PASSWORD\`) steht in \`~/starter/.env\`.
 - **PostgreSQL** (DB \`$ADMIN_USER\`): \`postgres://$ADMIN_USER:<PG-Passwort>@<host>:5432/$ADMIN_USER\`; auf der VM selbst \`localhost\`, \`psql\` ohne Passwort (~/.pgpass).
 - Offene Ports: 22, 80, 443 (code-server), 8443 (→ localhost:3000), 8080, 18888, 5432.
 EOF
@@ -226,7 +234,7 @@ EOF
 log "Done. Credentials:"
 cut -d, -f1-5,9 "$CSV" | column -t -s,
 echo
-echo "Demo app login (all VMs): $DEMO_USER_EMAIL / $DEMO_PW"
+echo "Demo app logins: per VM in ~/starter/.env (and in the CSV, column demo_user_password)"
 echo "Files: infra/$CSV, infra/$MD (params incl. secrets: infra/$PARAM_FILE)"
 echo "cloud-init installs the tooling in the background (~8-10 min after the VMs are up)."
 echo "Check readiness with: ./verify.sh"
